@@ -1,0 +1,58 @@
+# .github/workflows/ci.yml
+name: DevSecOps CI
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-and-scan:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+
+      - name: Install backend dependencies
+        run: |
+          cd backend
+          npm ci
+
+      - name: Install frontend dependencies and build
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+
+      - name: Run Snyk dependency scan (backend)
+        uses: snyk/actions/node@master
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: test --severity-threshold=high
+          project: backend
+
+      - name: Build backend Docker image
+        run: docker build -t my-backend ./backend
+
+      - name: Run Trivy container scan (backend)
+        uses: aquasecurity/trivy-action@v0.33.1
+        with:
+          image-ref: my-backend
+          severity: CRITICAL,HIGH
+          exit-code: 1
+          format: table
+
+      - name: Run Trivy filesystem scan (source code)
+        uses: aquasecurity/trivy-action@v0.33.1
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: 1
